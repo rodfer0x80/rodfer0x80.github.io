@@ -1,0 +1,10 @@
+# LaTeX build output: only the .tex sources (and figures) are tracked here;
+# the finished PDF is copied into docs/articles/docs/ by hand.
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.pdf

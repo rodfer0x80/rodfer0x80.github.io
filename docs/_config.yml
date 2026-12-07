@@ -1,0 +1,5 @@
+# GitHub Pages builds this folder with Jekyll. The only setting here keeps the
+# LaTeX sources (articles/src/) out of the published site: they live next to
+# the PDFs in the repo, but only the PDFs in articles/docs/ are served.
+exclude:
+  - articles/src

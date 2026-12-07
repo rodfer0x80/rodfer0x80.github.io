@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="What runs on anarchybox, my homelab: one box, Docker Compose, nginx, and nothing reachable outside my tailnet.">
+  <meta name="theme-color" content="#15151a">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/net.js?v=2026120702" defer></script>
+  <title>Homelab · rodfer</title>
+</head>
+<body data-net="calm">
+  <canvas id="net" aria-hidden="true"></canvas>
+
+  <header class="topbar">
+    <a class="logo" href="/"><span class="dot"></span>rodfer's archive</a>
+    <nav aria-label="Main">
+      <a href="/blog/" aria-current="page">blog</a>
+      <a href="/articles/">articles</a>
+      <a href="/tracks/">tracks</a>
+      <a class="gh" href="https://github.com/rodfer0x80">github</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="page-hero">
+      <h1 class="reveal" style="--d:80ms">Homelab</h1>
+      <p class="page-sub reveal" style="--d:160ms">one box, one compose file, zero open ports</p>
+    </section>
+
+    <section class="section">
+      <div class="sheet reveal" style="--d:240ms">
+        <article>
+      <p>My homelab is a single box called <strong>anarchybox</strong>, hosted on an old broken thinkpad, that gets the job done regardless (the monitor works, which makes for great decoration btw). No rack, no cluster, no Kubernetes. It's one machine running one Docker Compose stack, and it quietly replaces a pile of cloud services I'd otherwise be paying for.</p>
+
+      <p>This is the list of what runs on it and why. Take whatever you need.</p>
+
+      <!-- Table of contents: anchors match the id on each h2 below. -->
+      <nav class="toc" aria-label="Contents">
+        <ol>
+          <li><a href="#rules">The rules</a></li>
+          <li><a href="#plumbing">The plumbing</a></li>
+          <li><a href="#services">The services</a></li>
+          <li><a href="#monitoring">Monitoring</a></li>
+          <li><a href="#backups">Backups</a></li>
+          <li><a href="#scripts">The scripts</a></li>
+          <li><a href="#graveyard">The graveyard</a></li>
+          <li><a href="#todo">Todo</a></li>
+        </ol>
+      </nav>
+
+      <!-- ===================================================== -->
+      <h2 id="rules">The rules</h2>
+
+      <ol>
+        <li><strong>Nothing is on the internet.</strong> Every service is reachable only over my Tailscale tailnet. Not on the public internet, and not even on my home LAN. If a device isn't logged into my tailnet network, the box essentially doesn't exist. This serves to relax the security posture while keeping the services available worldwide.</li>
+        <li><strong>One compose file.</strong> Every service lives in the same stack, on one bridge network, and every container gets an <code>anarchybox_</code> prefix so <code>docker ps</code> on the host never gets too messy.</li>
+        <li><strong>Everything gets a name.</strong> Services are reached by subdomain (<code>cloud.anarchybox</code>, <code>news.anarchybox</code>, ...), never by remembering port numbers. This is done in the nginx config along with AdGuard and Tailscale MagicDNS, using some neat tricks, allowing me to only have to edit the nginx config to change subdomain names.</li>
+        <li><strong>If it holds data, it gets backed up.</strong> I do routine backups not only of the config files but also most services data, e.g. notes and bookmarks.</li>
+      </ol>
+
+      <!-- ===================================================== -->
+      <h2 id="plumbing">The plumbing</h2>
+
+      <p>Three containers do the boring work that makes everything else reachable:</p>
+
+<pre class="codeblock"><span class="cm">// how a request gets in</span>
+phone / laptop
+  └─ tailscale ──► anarchybox
+                    ├─ adguard  <span class="cm">// *.anarchybox → box</span>
+                    └─ nginx    <span class="cm">// name → container</span>
+                         ├─ cloud.anarchybox
+                         ├─ news.anarchybox
+                         └─ ...</pre>
+
+      <ul>
+        <li><strong>Tailscale</strong> is the front door basically. It runs as a container in host network mode, and it also advertises the box as an exit node, so on a network I don't trust my phone can route everything through the homelab machine under a ChaCha20-Poly1305 encrypted tunnel. I also use MagicDNS to give the homelab machine a static IP, this is very important as you will see below.</li>
+        <li><strong>AdGuard Home</strong> is the DNS server for the tailnet. It resolves every <code>*.anarchybox</code> name to the box, and blocks ads and trackers for every device while it's at it. Ad-blocking at the DNS level means it works inside apps too, not just in the browser. Except YouTube...</li>
+        <li><strong>nginx</strong> is the reverse proxy. It routes each subdomain to the right container. Any request for a name it doesn't know gets a <code>444</code>, which means nginx just closes the connection without a reply. Scanners get nothing, not even an error page. Editing the nginx config file allows for managing subdomains in a single place.</li>
+      </ul>
+
+      <p>Both nginx and AdGuard only bind to the tailnet address and localhost. There's no port forwarding on my router, so there's nothing to forward.</p>
+
+      <!-- ===================================================== -->
+      <h2 id="services">The services</h2>
+
+      <div class="table-wrap notation">
+        <table>
+          <thead><tr><th>Service</th><th>What it is</th><th>What it replaced</th></tr></thead>
+          <tbody>
+            <tr><th>Nextcloud</th><td>files and documents, with its own Postgres</td><td>cloud drives</td></tr>
+            <tr><th>Jellyfin</th><td>video player, streamed to anything, with hardware transcoding on the iGPU</td><td>my own janky streaming app</td></tr>
+            <tr><th>yarr</th><td>RSS reader, single Go binary</td><td>manually looking for content</td></tr>
+            <tr><th>BrainDump</th><td>my notes app, written by me in Go + htmx</td><td>Notion</td></tr>
+            <tr><th>Shiori</th><td>bookmarks, with a saved offline copy of each page</td><td>tons of tabs and a messy browser</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Nextcloud</h3>
+      <p>The heavyweight. It's PHP, it's big, it wants its own Postgres, and it's still the best self-hosted answer to "where do my documents live". All my work documents live here so I can reach them anywhere. The backup script stops its database before copying anything, as losing some of these things would suck.</p>
+
+      <h3>Jellyfin</h3>
+      <p>This one started as a streaming app I wrote myself. It worked, sort of, and then I realised I was maintaining a worse Jellyfin for no reason. So it got replaced by actual Jellyfin, pointed at the same library folder. The box's integrated GPU does the transcoding, so the CPU doesn't melt when my phone wants a smaller stream.</p>
+
+      <h3>yarr</h3>
+      <p>Yet another RSS reader, and that's literally the name. One binary, one SQLite file, no algorithm. I pick what I read, and it just shows me what's new. RSS isn't dead, people just stopped telling you about it btw.</p>
+
+      <h3>BrainDump</h3>
+      <p>I liked Notion, right up until I remembered my entire brain was sitting on someone else's server. Also, Notion on mobile is disgusting. Fix that crap already, billion-dollar company btw. BrainDump is my replacement: a small notes app in Go and htmx, with nested pages, toggle headings, and import/export to Notion that doesn't lose anything. My notes are a tree that starts at "Home" and goes down into Todo, Life and Work, and it's built around exactly that. It can also dump everything to a zip whenever I want.</p>
+
+      <h3>Shiori</h3>
+      <p>Bookmarks, but it also saves a copy of the page, very useful for when pages go dark.</p>
+
+      <!-- ===================================================== -->
+      <h2 id="monitoring">Monitoring</h2>
+
+      <p>I like stats, and these ones are actually quite useful for managing the homelab:</p>
+
+      <ul>
+        <li><strong>Gatus</strong> checks every service on a schedule and keeps an uptime history. It answers "is it up?".</li>
+        <li><strong>Beszel</strong> tracks CPU, memory, disk and temperatures over time, using a tiny agent on the host. It answers "why is it slow?".</li>
+      </ul>
+
+      <p>Will be adding Telegram alerts soon here.</p>
+
+      <!-- ===================================================== -->
+      <h2 id="backups">Backups</h2>
+
+      <p>A homelab without backups is just a slow way to lose your data. Mine has two layers:</p>
+
+      <ol>
+        <li><strong>The services backup</strong> tars up the data that actually matters: the databases, Nextcloud's files, Jellyfin's library database and settings, the notes, the bookmarks, the monitoring history, and the keys and <code>.env</code> the stack can't start without. Anything a service can rebuild on its own, like Jellyfin's artwork and transcode cache, is skipped.</li>
+        <li><strong>The box backup</strong> wraps that archive together with some other dotfiles, scripts and SSH config into one zstd archive, which then gets shipped off to my other machine. So if the disk dies, I get back the stack and can spin it up on a fresh machine.</li>
+      </ol>
+
+      <p>And yes, test your restores. A backup you've never restored is just a hope with a file extension.</p>
+
+      <!-- ===================================================== -->
+      <h2 id="scripts">The scripts</h2>
+
+      <p>I don't run the box by typing docker commands from memory. A handful of shell scripts live next to the compose file, and they're the only way anything gets changed:</p>
+
+<pre class="codeblock">services/scripts/
+├─ deploy.sh     <span class="cm">// fresh install, from nothing to a running stack</span>
+├─ hotpatch.sh   <span class="cm">// apply changes to the running stack</span>
+├─ backup.sh     <span class="cm">// back up on the box, or `pull` one to the laptop</span>
+├─ restore.sh    <span class="cm">// restore on the box, or `push` one from the laptop</span>
+├─ _common.sh    <span class="cm">// shared paths and the compose command</span>
+├─ _remote.sh    <span class="cm">// the ssh side of pull/push</span>
+└─ _sudo.sh      <span class="cm">// ask for root only when it's needed</span></pre>
+
+      <p>A few rules they all follow:</p>
+
+      <ul>
+        <li><strong>Same script, both ends.</strong> Every script runs on the box, or from my laptop over SSH (on the tailnet, obviously). <code>backup.sh pull anarchybox</code> runs the backup on the box, downloads it and checks its sha256 before trusting it. The box keeps its own copy too.</li>
+        <li><strong>Root only where it's needed.</strong> They run as my normal user. The parts that actually need root ask sudo for it, and nothing else does. The laptop side never needs root at all.</li>
+        <li><strong>Stop only what has state.</strong> Copying a live Postgres data dir gives you a backup that might not even start. So the backup stops the services that own a database, tars them, and starts them again, even if tar fails halfway. DNS, Tailscale and nginx stay up the whole time, because the SSH session running the backup is going through them.</li>
+        <li><strong>Assume the archive is secret.</strong> It holds keys, so it's created readable only by its owner, written to a temporary file first, and only renamed once it's complete. A half-written backup never replaces a good one.</li>
+      </ul>
+
+      <!-- ===================================================== -->
+      <h2 id="graveyard">The graveyard</h2>
+
+      <ul>
+        <li><strong>Invidious</strong> (a YouTube frontend) is still in the compose file, commented out. It needed three containers to watch videos, and YouTube keeps breaking it anyway. I recommend yt-dlp plus a streaming service such as Jellyfin for mobile watching; on desktop you can just use an adblock such as uBlock Origin, which works perfectly on YouTube.</li>
+        <li><strong>iSponsorBlockTV</strong> (skips sponsor segments on the TV) got evaluated and binned. Maybe it'll come back one day, along with CastSponsorSkip.</li>
+      </ul>
+
+      <!-- ===================================================== -->
+      <h2 id="todo">Todo</h2>
+
+      <ul>
+        <li><strong>Diun</strong>, to ping me on Telegram when a container image has an update.</li>
+        <li><strong>A Matrix homeserver</strong>, for private chat without an EU MitM, depending on how regulations go.</li>
+      </ul>
+
+      <p>That's it. One box, about a dozen containers, and everything I care about lives on hardware I own. Happy hacking!</p>
+        </article>
+      </div>
+      <div class="post-actions">
+        <a class="btn btn-ghost" href="/blog/">back</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="inner">
+      <p class="who"><strong>rodfer's archive</strong>all opinions are mere hallucinations</p>
+      <nav aria-label="Footer">
+        <a href="/blog/">blog</a>
+        <a href="/articles/">articles</a>
+        <a href="/tracks/">tracks</a>
+        <a href="https://github.com/rodfer0x80">github</a>
+        <a href="/docs/rodfer0x80.pdf">CV</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

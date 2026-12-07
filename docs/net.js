@@ -45,10 +45,13 @@
     let offsetX = 0, offsetY = 0;
 
     // Nodes live in the band that's actually visible: below the nav and above
-    // the footer (once it scrolls into view), kept EDGE_MARGIN px clear of
-    // both so halos never get sliced by either edge. fieldTop/fieldBottom are
-    // in canvas px; fieldBottom is re-measured every frame (see updateField).
-    const EDGE_MARGIN = 24;
+    // the footer (once it scrolls into view), and bounce right ON those edges.
+    // There used to be a 24px inset (EDGE_MARGIN) so halos never got sliced,
+    // but it read as an invisible wall the nodes never reached; a halo going
+    // half off-screen at a bounce looks natural, so the inset is gone.
+    // fieldTop/fieldBottom are in canvas px; fieldBottom is re-measured every
+    // frame (see updateField).
+    const EDGE_MARGIN = 0;
     const topbar = document.querySelector('.topbar');
     const footer = document.querySelector('footer');
     let fieldTop = EDGE_MARGIN, fieldBottom = 0;
@@ -65,6 +68,20 @@
         return Math.round(base * (CALM ? 0.6 : 1));
     }
 
+    // Tallest the visible area can get. A hidden 100lvh probe gives the height
+    // with the mobile URL bar HIDDEN; innerHeight alone gives whatever it is at
+    // load (bar shown), which left a dead band at the bottom once the bar slid
+    // away. Taking the max of all three means the field always reaches the real
+    // bottom edge, and the value doesn't change as the bar slides (no judder).
+    const lvhProbe = document.createElement('div');
+    lvhProbe.setAttribute('aria-hidden', 'true');
+    lvhProbe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:100vh;height:100lvh;visibility:hidden;pointer-events:none';
+    document.body.appendChild(lvhProbe);
+    function viewportH() {
+        return Math.max(lvhProbe.offsetHeight, window.innerHeight,
+                        document.documentElement.clientHeight || 0);
+    }
+
     // Same as Delteris: the field lives in the band between the nav and the
     // footer. Top is inset to the nav's bottom edge (CSS); the bottom runs to
     // the viewport edge and is painted over by the opaque footer when it
@@ -79,8 +96,11 @@
         const navH = topbar ? Math.round(topbar.getBoundingClientRect().bottom)
                             : (offsetY || canvas.getBoundingClientRect().top || 0);
         canvas.style.top = navH + 'px';
-        const stableViewportH = Math.max(window.innerHeight, document.documentElement.clientHeight || 0);
-        width = Math.max(1, Math.round(window.innerWidth));
+        const stableViewportH = viewportH();
+        // clientWidth, not innerWidth: innerWidth includes the vertical
+        // scrollbar, so the field was ~15px wider than what you can see and
+        // nodes bounced off the right edge hidden underneath the scrollbar.
+        width = Math.max(1, Math.round(document.documentElement.clientWidth || window.innerWidth));
         height = Math.max(1, Math.round(stableViewportH - navH));
         const r0 = canvas.getBoundingClientRect();
         offsetX = r0.left;
@@ -138,19 +158,30 @@
         }
         this.x += this.vx;
         this.y += this.vy;
-        if (this.x < 0 || this.x > width) this.vx *= -1;
-        // Top margin (under the nav): hard bounce.
-        if (this.y < fieldTop) { this.y = fieldTop; this.vy = Math.abs(this.vy); }
-        // Bottom margin (above the footer): when the footer scrolls up, nodes
-        // caught below the new bound EASE back up instead of snapping into a
-        // line along the footer edge; once inside, they bounce normally.
-        if (this.y > fieldBottom) {
-            const over = this.y - fieldBottom;
+        // Bounce when the dot's OUTER edge touches a side, not its centre.
+        // Bouncing on the centre let half the dot slide under the nav/footer
+        // line before turning; the old fixed 24px inset overcorrected and the
+        // nodes turned around in mid-air. pad is the core's radius at the top
+        // of its breathing cycle (draw() scales radius by up to 0.85 + 0.5),
+        // so the dot just kisses the line. The faint halo is allowed past it.
+        const pad = this.radius * 1.35;
+        const top = fieldTop + pad, bottom = fieldBottom - pad;
+        // Left/right/top: hard bounce. Setting the sign (instead of flipping
+        // it) can't get stuck: a flip on a node still outside the edge next
+        // frame would flip it back and pin it to the wall.
+        if (this.x < pad)         { this.x = pad;         this.vx =  Math.abs(this.vx); }
+        if (this.x > width - pad) { this.x = width - pad; this.vx = -Math.abs(this.vx); }
+        if (this.y < top)         { this.y = top;         this.vy =  Math.abs(this.vy); }
+        // Bottom (above the footer): when the footer scrolls up, nodes caught
+        // below the new bound EASE back up instead of snapping into a line
+        // along the footer edge; once inside, they bounce normally.
+        if (this.y > bottom) {
+            const over = this.y - bottom;
             this.y -= over > 4 ? Math.min(6, over * 0.08) : over;
             this.vy = -Math.abs(this.vy);
         }
-        this.x = Math.max(0, Math.min(width, this.x));
-        this.y = Math.max(0, Math.min(height, this.y));
+        this.x = Math.max(pad, Math.min(width - pad, this.x));
+        this.y = Math.max(pad, Math.min(height - pad, this.y));
         this.phase += this.pulseSpeed;
     };
 
@@ -283,14 +314,23 @@
         window.addEventListener('scroll', () => { mouse.active = false; }, { passive: true });
     }
 
-    // Only re-fit on a REAL width change; mobile fires height-only resizes
-    // constantly as the URL bar slides, and reacting to those causes judder.
-    let lastWidth = window.innerWidth, resizeTimer = null;
+    // Re-fit when the field's real size changes: width, OR height. Height used
+    // to be ignored (to dodge mobile URL-bar judder), but then a desktop window
+    // resized vertically (tiling WM, devtools, retiling) kept its old canvas
+    // height and nodes bounced off an edge that wasn't there any more. The
+    // URL bar no longer matters: viewportH() is pinned to the large viewport,
+    // so sliding the bar doesn't change it and doesn't trigger a re-fit.
+    let resizeTimer = null;
     window.addEventListener('resize', () => {
-        if (window.innerWidth === lastWidth) return;
-        lastWidth = window.innerWidth;
         clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => { resize(); if (reduceMotion) drawFrame(); }, 150);
+        resizeTimer = setTimeout(() => {
+            const navBottom = topbar ? Math.round(topbar.getBoundingClientRect().bottom) : offsetY;
+            const w = Math.round(document.documentElement.clientWidth || window.innerWidth);
+            const h = Math.round(viewportH() - navBottom);
+            if (w === width && h === height) return;   // URL bar slide etc.: nothing to do
+            resize();
+            if (reduceMotion) drawFrame();
+        }, 150);
     });
 
     // Pause while the tab is hidden (battery)
