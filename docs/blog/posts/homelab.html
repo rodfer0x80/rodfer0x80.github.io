@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="What runs on anarchybox, my homelab: one box, Docker Compose, nginx, and nothing reachable outside my tailnet.">
+  <meta name="description" content="What runs on anarchybox, my homelab: one box, Docker Compose, nginx, and nothing reachable outside my tailscale network.">
   <meta name="theme-color" content="#15151a">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -56,7 +56,7 @@
       <h2 id="rules">The rules</h2>
 
       <ol>
-        <li><strong>Nothing is on the internet.</strong> Every service is reachable only over my Tailscale tailnet. Not on the public internet, and not even on my home LAN. If a device isn't logged into my tailnet network, the box essentially doesn't exist. This serves to relax the security posture while keeping the services available worldwide.</li>
+        <li><strong>Nothing is on the internet.</strong> Every service is reachable only over my Tailscale tailscale network. Not on the public internet, and not even on my home LAN. If a device isn't logged into my tailnet network, the box essentially doesn't exist. This serves to relax the security posture while keeping the services available worldwide.</li>
         <li><strong>One compose file.</strong> Every service lives in the same stack, on one bridge network, and every container gets an <code>anarchybox_</code> prefix so <code>docker ps</code> on the host never gets too messy.</li>
         <li><strong>Everything gets a name.</strong> Services are reached by subdomain (<code>cloud.anarchybox</code>, <code>news.anarchybox</code>, ...), never by remembering port numbers. This is done in the nginx config along with AdGuard and Tailscale MagicDNS, using some neat tricks, allowing me to only have to edit the nginx config to change subdomain names.</li>
         <li><strong>If it holds data, it gets backed up.</strong> I do routine backups not only of the config files but also most services data, e.g. notes and bookmarks.</li>
