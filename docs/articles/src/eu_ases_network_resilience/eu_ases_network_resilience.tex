@@ -675,9 +675,13 @@ transit (RQ2), and betweenness and the customer cone, the transit measures, are 
 network survives random failures of ASes and links very well. Under targeted attacks it falls apart quickly, though
 more slowly than its degrees alone predict, thanks to peering. It falls apart much faster once routes must obey BGP's
 valley-free rule, because peering cannot replace lost transit. A fifth of the region's ASes also lean on providers
-from outside it (RQ5), and every country, Portugal included, has its own local single points of failure. Natural next
-steps are adding the AS Organizations data to merge ASes of the same company, simulating cascading failures with link
-capacities, and repeating the analysis over several years of data.
+from outside it (RQ5), and every country, Portugal included, has its own local single points of failure. 
+
+The European network tolerates random failures well but is vulnerable to targeted attacks on a few transit ASes with
+high betweenness, which are the only bridge, or one of very few, for much of the region's traffic. Its resilience
+would improve most with more redundancy around these ASes, for example by their customers buying transit from more
+than one independent provider. Natural next steps are adding the AS Organizations data to merge ASes of the same
+company, simulating cascading failures with link capacities, and repeating the analysis over several years of data in order to develop a more robust study with more concrete solutions to improve network resilience.
 
 % =============================================================================
 \begin{thebibliography}{10}
